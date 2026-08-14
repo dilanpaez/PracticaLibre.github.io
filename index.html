@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Registro de Práctica Libre</title>
+  <!-- Librería para exportar Excel -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- Base de datos de estudiantes precalculada (10,562 estudiantes) -->
+  <script src="estudiantes.js"></script>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #1e293b;
+      --border: #e2e8f0;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      max-width: 950px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+    }
+
+    h1, h2 { color: #0f172a; margin-top: 0; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+
+    .form-group {
+      margin-bottom: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+
+    label { font-weight: 600; font-size: 0.9rem; }
+
+    input {
+      padding: 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 1rem;
+      outline: none;
+    }
+
+    input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1rem;
+    }
+
+    button {
+      background-color: var(--primary);
+      color: white;
+      border: none;
+      padding: 0.75rem 1.2rem;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    button:hover { background-color: var(--primary-hover); }
+    button:disabled { background-color: #94a3b8; cursor: not-allowed; }
+
+    .btn-download { background-color: #16a34a; }
+    .btn-download:hover { background-color: #15803d; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+    }
+
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.65rem;
+      text-align: left;
+      font-size: 0.9rem;
+    }
+
+    th { background-color: #f1f5f9; }
+
+    .badge-status {
+      display: inline-block;
+      padding: 0.35rem 0.75rem;
+      border-radius: 20px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background-color: #dcfce7;
+      color: #166534;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Control de Registro - Práctica Libre</h1>
+
+  <!-- Estado del Sistema -->
+  <div class="card" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
+    <div>
+      <h2 style="margin-bottom: 0.2rem;">Base de Datos Precargada</h2>
+      <p style="margin: 0; font-size: 0.9rem; color: #64748b;">Sistema listo para búsquedas instantáneas.</p>
+    </div>
+    <span class="badge-status" id="dbStatus">✓ 10,562 Estudiantes Activos</span>
+  </div>
+
+  <!-- Formulario de Registro -->
+  <div class="card">
+    <h2>Registro de Estudiante</h2>
+    <div class="row">
+      <div class="form-group">
+        <label for="searchId">ID / Código del Estudiante:</label>
+        <input type="text" id="searchId" placeholder="Ej: 998377" autofocus>
+      </div>
+      <div class="form-group">
+        <label for="studentName">Nombres:</label>
+        <input type="text" id="studentName" readonly placeholder="Se autocompleta" style="background-color: #f8fafc;">
+      </div>
+      <div class="form-group">
+        <label for="studentProgram">Programa:</label>
+        <input type="text" id="studentProgram" readonly placeholder="Se autocompleta" style="background-color: #f8fafc;">
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label for="labRoom">Salón de Práctica Libre:</label>
+      <input type="text" id="labRoom" placeholder="Ej: Laboratorio 2, Salón 301">
+    </div>
+
+    <button id="btnRegister" disabled>Registrar Estudiante</button>
+  </div>
+
+  <!-- Bitácora de Registros y Descarga -->
+  <div class="card">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+      <h2>Registros Realizados (<span id="totalCount">0</span>)</h2>
+      <button id="btnDownload" class="btn-download" disabled>Descargar Excel de Registros</button>
+    </div>
+
+    <table id="recordsTable">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Hora</th>
+          <th>ID / Código</th>
+          <th>Nombre</th>
+          <th>Programa</th>
+          <th>Salón Práctica Libre</th>
+        </tr>
+      </thead>
+      <tbody>
+        <!-- Los registros aparecerán aquí -->
+      </tbody>
+    </table>
+  </div>
+
+  <script>
+    // Inicializar el Map de búsqueda instantánea desde los datos cargados en estudiantes.js
+    const studentsMap = new Map();
+    const registeredEntries = [];
+
+    // Cargar datos en el Map si ESTUDIANTES_DATA existe
+    if (typeof ESTUDIANTES_DATA !== 'undefined') {
+      ESTUDIANTES_DATA.forEach(item => {
+        studentsMap.set(item.c, { nombre: item.n, programa: item.p });
+      });
+    }
+
+    // Referencias DOM
+    const searchIdInput = document.getElementById('searchId');
+    const studentNameInput = document.getElementById('studentName');
+    const studentProgramInput = document.getElementById('studentProgram');
+    const labRoomInput = document.getElementById('labRoom');
+    const btnRegister = document.getElementById('btnRegister');
+    const btnDownload = document.getElementById('btnDownload');
+    const recordsTableBody = document.querySelector('#recordsTable tbody');
+    const totalCount = document.getElementById('totalCount');
+
+    // Búsqueda instantánea al digitar ID
+    searchIdInput.addEventListener('input', () => {
+      const idSearch = searchIdInput.value.trim();
+      
+      if (!idSearch) {
+        clearStudentFields();
+        return;
+      }
+
+      const student = studentsMap.get(idSearch);
+      if (student) {
+        studentNameInput.value = student.nombre;
+        studentProgramInput.value = student.programa;
+        btnRegister.disabled = false;
+      } else {
+        studentNameInput.value = "Estudiante no encontrado";
+        studentProgramInput.value = "-";
+        btnRegister.disabled = true;
+      }
+    });
+
+    // Permitir presionar Enter para registrar
+    labRoomInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter' && !btnRegister.disabled) {
+        btnRegister.click();
+      }
+    });
+
+    // Registrar Asistencia
+    btnRegister.addEventListener('click', () => {
+      const id = searchIdInput.value.trim();
+      const nombre = studentNameInput.value;
+      const programa = studentProgramInput.value;
+      const salon = labRoomInput.value.trim();
+
+      if (!salon) {
+        alert("Por favor ingresa el Salón de Práctica Libre.");
+        labRoomInput.focus();
+        return;
+      }
+
+      const now = new Date();
+      const fecha = now.toLocaleDateString('es-CO');
+      const hora = now.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+      const newRecord = { fecha, hora, id, nombre, programa, salon };
+      registeredEntries.push(newRecord);
+
+      // Agregar fila a la tabla
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${fecha}</td>
+        <td>${hora}</td>
+        <td><strong>${id}</strong></td>
+        <td>${nombre}</td>
+        <td>${programa}</td>
+        <td>${salon}</td>
+      `;
+      recordsTableBody.prepend(tr);
+
+      // Actualizar contador
+      totalCount.textContent = registeredEntries.length;
+      btnDownload.disabled = false;
+
+      // Limpiar para siguiente estudiante
+      searchIdInput.value = '';
+      clearStudentFields();
+      searchIdInput.focus();
+    });
+
+    // Exportar Excel
+    btnDownload.addEventListener('click', () => {
+      if (registeredEntries.length === 0) return;
+
+      const exportData = registeredEntries.map(item => ({
+        "Fecha": item.fecha,
+        "Hora": item.hora,
+        "ID": item.id,
+        "Nombre": item.nombre,
+        "Programa": item.programa,
+        "Salón Práctica Libre": item.salon
+      }));
+
+      const worksheet = XLSX.utils.json_to_sheet(exportData);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "Registros");
+
+      const today = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(workbook, `Reporte_Practica_Libre_${today}.xlsx`);
+    });
+
+    function clearStudentFields() {
+      studentNameInput.value = '';
+      studentProgramInput.value = '';
+      btnRegister.disabled = true;
+    }
+  </script>
+</body>
+</html>
